@@ -1,5 +1,6 @@
 #include <llm/tensor.hpp>
-#include <ranges>
+#include <cstring>
+#include <utility>
 
 namespace llm
 {
@@ -76,28 +77,34 @@ namespace llm
 
     Tensor Tensor::permute(const std::vector<int> &dims) const
     {
+        LLM_CHECK(dims.size() == ndim(), "permute: need one entry per dimension");
+        std::vector<bool> seen(ndim(), false);
         Tensor out = *this;
         for (size_t i = 0; i < dims.size(); ++i)
         {
-            std::swap(out.shape_[i], out.shape_[dims[i]]);
-            std::swap(out.strides_[i], out.strides_[dims[i]]);
+            const int d = dims[i];
+            LLM_CHECK(d >= 0 && static_cast<size_t>(d) < ndim() && !seen[d], "permute: invalid permutation");
+            seen[d] = true;
+            out.shape_[i] = shape_[d];
+            out.strides_[i] = strides_[d];
         }
         return out;
     }
 
     Tensor Tensor::reshape(Shape new_shape) const
     {
-        LLM_ASSERT(numel() == llm::numel(new_shape), "reshape: incompatible shape");
-        Tensor out = contiguous();
-        out.shape_ = new_shape;
-        out.strides_ = contiguous_strides(new_shape);
+        LLM_CHECK(numel() == llm::numel(new_shape), "reshape: element count must be preserved");
+        LLM_CHECK(is_contiguous(), "reshape: tensor must be contiguous; call contiguous() first");
+        Tensor out = *this;
+        out.shape_ = std::move(new_shape);
+        out.strides_ = contiguous_strides(out.shape_);
         return out;
     }
 
     Tensor Tensor::transpose(int dim0, int dim1) const
     {
-        LLM_CHECK(ndim() > dim0 && ndim() > dim1, "dimension greater than existing");
         LLM_CHECK(dim0 >= 0 && dim1 >= 0, "dimension cannot be negative");
+        LLM_CHECK(ndim() > static_cast<size_t>(dim0) && ndim() > static_cast<size_t>(dim1), "dimension greater than existing");
         Tensor out = *this;
         std::swap(out.shape_[dim0], out.shape_[dim1]);
         std::swap(out.strides_[dim0], out.strides_[dim1]);
