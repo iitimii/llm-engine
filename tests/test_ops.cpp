@@ -1,6 +1,8 @@
 #include "test_framework.hpp"
 #include "llm/ops.hpp"
+#include <algorithm>
 #include <cmath>
+#include <vector>
 using namespace llm;
 
 static Tensor vec(std::initializer_list<float> xs)
@@ -134,4 +136,71 @@ TEST(rmsnorm_rows_are_independent)
     // Scaling a row by a constant does not change its RMS-normalized result.
     CHECK_CLOSE(o.at<float>({0, 0}), o.at<float>({1, 0}), 1e-5);
     CHECK_CLOSE(o.at<float>({0, 1}), o.at<float>({1, 1}), 1e-5);
+}
+
+// Oracle: the same stable algorithm, in double precision.
+static std::vector<double> softmax_ref(const float *x, int n)
+{
+    double m = x[0];
+    for (int i = 1; i < n; ++i)
+        m = std::max(m, static_cast<double>(x[i]));
+    std::vector<double> e(n);
+    double s = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        e[i] = std::exp(static_cast<double>(x[i]) - m);
+        s += e[i];
+    }
+    for (int i = 0; i < n; ++i)
+        e[i] /= s;
+    return e;
+}
+
+TEST(boss_softmax_stable_finite_and_correct)
+{
+    const int D = 6;
+    float vals[D] = {1000.0f, 999.0f, -1000.0f, 0.0f, 500.0f, 1000.0f};
+    Tensor x = Tensor::empty({1, D}, DType::F32);
+    Tensor o = Tensor::empty({1, D}, DType::F32);
+    for (int j = 0; j < D; ++j)
+        x.data_ptr<float>()[j] = vals[j];
+
+    softmax_lastdim(o, x);
+
+    double sum = 0.0;
+    for (int j = 0; j < D; ++j)
+    {
+        const float v = o.data_ptr<float>()[j];
+        CHECK(std::isfinite(v)); // 1) no NaN / Inf
+        CHECK(v >= 0.0f);
+        sum += v;
+    }
+    CHECK_CLOSE(sum, 1.0, 1e-6); // 2) sums to one
+
+    auto ref = softmax_ref(vals, D); // 3) matches float64 reference
+    for (int j = 0; j < D; ++j)
+        CHECK_CLOSE(o.data_ptr<float>()[j], ref[j], 1e-5);
+}
+
+TEST(boss_softmax_uniform_and_independent_rows)
+{
+    const int D = 3;
+    float v[6] = {0, 0, 0, 10000, 0, 0}; // row0 uniform; row1 extreme
+    Tensor x = Tensor::empty({2, D}, DType::F32);
+    Tensor o = Tensor::empty({2, D}, DType::F32);
+    for (int i = 0; i < 6; ++i)
+        x.data_ptr<float>()[i] = v[i];
+
+    softmax_lastdim(o, x);
+
+    double s0 = 0, s1 = 0;
+    for (int j = 0; j < D; ++j)
+    {
+        s0 += o.data_ptr<float>()[j];
+        s1 += o.data_ptr<float>()[D + j];
+    }
+    CHECK_CLOSE(s0, 1.0, 1e-6);
+    CHECK_CLOSE(s1, 1.0, 1e-6);
+    CHECK_CLOSE(o.data_ptr<float>()[0], 1.0 / 3.0, 1e-6); // uniform row
+    CHECK_CLOSE(o.data_ptr<float>()[D + 0], 1.0, 1e-6);   // extreme row -> ~one-hot
 }

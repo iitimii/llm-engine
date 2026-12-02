@@ -52,4 +52,7 @@ namespace llm
     void swiglu(Tensor &out, const Tensor &gate, const Tensor& up);
 
     void rmsnorm(Tensor &out, const Tensor &in, const Tensor &weight, float eps = 1e-5f);
+
+    // Numerically-stable softmax over the last dimension, row by row.
+    void softmax_lastdim(Tensor &out, const Tensor &in);
 }

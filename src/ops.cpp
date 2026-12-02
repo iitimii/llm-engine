@@ -1,4 +1,5 @@
 #include "llm/ops.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace llm
@@ -102,6 +103,45 @@ namespace llm
             const float inv_rms = 1.0f / std::sqrt(ss / static_cast<float>(D) + eps);
             for (int64_t j = 0; j < D; ++j)
                 orow[j] = xr[j] * inv_rms * w[j];
+        }
+    }
+
+    void softmax_lastdim(Tensor &out, const Tensor &in)
+    {
+        LLM_ASSERT(in.is_contiguous() && out.is_contiguous(),
+                   "softmax: tensors must be contiguous");
+        LLM_ASSERT(in.numel() == out.numel(), "softmax: size mismatch");
+        LLM_ASSERT(in.ndim() > 0, "softmax: input must have a last dimension");
+        const int64_t D = in.shape().back();
+        LLM_ASSERT(D > 0, "softmax: last dimension must be positive");
+        const int64_t rows = in.numel() / D;
+
+        const float *x = in.data_ptr<float>();
+        float *o = out.data_ptr<float>();
+
+        for (int64_t r = 0; r < rows; ++r)
+        {
+            const float *xr = x + r * D;
+            float *orow = o + r * D;
+
+            // 1) row max
+            float m = xr[0];
+            for (int64_t j = 1; j < D; ++j)
+                m = std::max(m, xr[j]);
+
+            // 2) shifted exp + sum (exponent <= 0: no overflow)
+            float sum = 0.0f;
+            for (int64_t j = 0; j < D; ++j)
+            {
+                const float e = std::exp(xr[j] - m);
+                orow[j] = e;
+                sum += e;
+            }
+
+            // 3) normalize
+            const float inv = 1.0f / sum;
+            for (int64_t j = 0; j < D; ++j)
+                orow[j] *= inv;
         }
     }
 }

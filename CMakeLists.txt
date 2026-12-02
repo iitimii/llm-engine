@@ -34,7 +34,8 @@ endif()
 # Library
 add_library(llm_core STATIC src/version.cpp
     src/tensor.cpp
-    src/ops.cpp)
+    src/ops.cpp
+    src/gemm.cpp)
 target_include_directories(llm_core PUBLIC include)
 target_compile_features(llm_core PUBLIC cxx_std_20)
 target_link_libraries(llm_core PRIVATE llm_warnings)
@@ -54,6 +55,7 @@ add_executable(llm_tests
     tests/test_tensor.cpp
     tests/test_memory.cpp
     tests/test_ops.cpp
+    tests/test_gemm.cpp
 )
 target_include_directories(llm_tests PRIVATE tests)
 target_link_libraries(llm_tests PRIVATE llm_core llm_warnings)
